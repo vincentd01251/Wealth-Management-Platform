@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Alpha Momentum | V12 Cost Basis</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/js/all.min.js"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #09090b; color: #e4e4e7; }
+        .font-mono { font-family: 'JetBrains Mono', monospace; }
+        .glass-panel { background: rgba(24, 24, 27, 0.6); border: 1px solid rgba(63, 63, 70, 0.4); backdrop-filter: blur(12px); border-radius: 0.75rem; }
+        
+        /* Input Styles */
+        .live-input { 
+            background: rgba(0,0,0,0.3); 
+            border: 1px solid rgba(63, 63, 70, 0.5); 
+            color: #fff; 
+            border-radius: 4px; 
+            padding: 4px 8px; 
+            transition: all 0.2s;
+            text-align: right;
+            font-family: 'JetBrains Mono', monospace;
+        }
+        .live-input:focus { 
+            border-color: #f59e0b; 
+            background: rgba(0,0,0,0.5); 
+            outline: none; 
+            box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.2); 
+        }
+        /* Read-only derived values */
+        .derived-val {
+            color: #a1a1aa;
+            font-family: 'JetBrains Mono', monospace;
+            text-align: right;
+            padding: 4px 8px;
+            font-size: 0.875rem;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #18181b; }
+        ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 4px; }
+
+        .cinema-chart { height: 500px; }
+        @media (max-width: 768px) { .cinema-chart { height: 400px; } }
+
+        .text-up { color: #ef4444; } /* TW Stock Red is Up */
+        .text-down { color: #10b981; } /* TW Stock Green is Down */
+        
+        .spinner {
+            border: 2px solid rgba(255, 255, 255, 0.1);
+            border-left-color: #f59e0b;
+            border-radius: 50%;
+            width: 16px;
+            height: 16px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-6 pb-20">
+    
+    <div class="max-w-[1600px] mx-auto space-y-6">
+        <header class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-zinc-800 pb-4">
+            <div class="flex items-center gap-3">
+                <div class="w-3 h-10 bg-amber-500 rounded-sm"></div>
+                <div>
+                    <h1 class="text-2xl font-light tracking-widest uppercase text-white">Alpha Momentum</h1>
+                    <div class="flex items-center gap-2">
+                        <p class="text-zinc-500 text-xs font-mono">V12.0 COST BASIS</p>
+                        <span id="liveBadge" class="px-2 py-0.5 rounded text-[10px] bg-zinc-800 text-zinc-500 border border-zinc-700 font-bold uppercase tracking-wider transition-colors">TWD BASE</span>
+                    </div>
+                </div>
+            </div>
+            <div class="flex gap-6 items-center">
+                <button onclick="updatePortfolioPrices()" id="refreshBtn" class="px-3 py-1.5 text-xs text-zinc-400 hover:text-white hover:bg-zinc-800 transition-all border border-zinc-800 rounded group">
+                    <i class="fa-solid fa-sync mr-2 group-hover:animate-spin"></i>更新現價
+                </button>
+                
+                <div class="text-right pl-6 border-l border-zinc-800 relative group cursor-pointer" onclick="editCapital()">
+                    <div class="flex items-center justify-end gap-2 text-[10px] text-zinc-400 uppercase tracking-wider mb-1">
+                        <span>總本金 (Total Capital)</span>
+                        <i class="fa-solid fa-pen text-zinc-600 group-hover:text-amber-500 transition-colors"></i>
+                    </div>
+                    <div id="capitalDisplay" class="text-lg font-bold font-mono text-white group-hover:text-amber-200 transition-colors">
+                        NT$ 2,700,000
+                    </div>
+                    <input type="number" id="capitalInput" class="hidden text-lg font-bold font-mono text-right bg-zinc-900 border-b border-amber-500 text-white w-32 focus:outline-none" onblur="saveCapital()" onkeypress="if(event.key === 'Enter') saveCapital()">
+                    
+                    <div class="mt-0.5 text-[10px] text-emerald-500 font-mono">
+                        銀彈: <span id="displayDryPowder" class="font-bold">--</span>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <section class="glass-panel p-1 overflow-hidden flex flex-col">
+            <div class="bg-zinc-900/80 border-b border-zinc-800 p-3 flex flex-col md:flex-row items-center gap-4">
+                <div class="relative w-full md:w-64">
+                    <input type="text" id="tickerInput" class="w-full pl-3 pr-10 py-2 rounded bg-black border border-zinc-700 text-white font-mono text-sm focus:border-blue-500 outline-none placeholder-zinc-600 transition-all" placeholder="輸入代碼 (2330)" maxlength="8">
+                    <div class="absolute right-3 top-2.5 text-zinc-600">
+                        <i class="fa-solid fa-search"></i>
+                    </div>
+                </div>
+                <div class="flex-1 w-full flex items-center gap-4 px-2">
+                     <p class="text-xs text-zinc-500 font-mono">
+                        <i class="fa-solid fa-info-circle mr-1"></i>自動鎖定台股 K 線 (TWSE Only)
+                    </p>
+                </div>
+            </div>
+            <div class="w-full bg-[#131722] relative cinema-chart">
+                <div id="tradingview_chart" class="w-full h-full"></div>
+            </div>
+        </section>
+
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+            <section class="glass-panel p-6 lg:col-span-3" id="portfolioSection">
+                <div class="flex justify-between items-center mb-6">
+                    <h2 class="text-base font-semibold text-white flex items-center">
+                        <i class="fa-solid fa-sack-dollar mr-2 text-amber-500"></i> 持股配置與損益 (P&L)
+                    </h2>
+                    <div class="flex gap-2">
+                        <button onclick="toggleRowEdit()" id="rowEditBtn" class="px-3 py-1 text-[10px] text-zinc-400 border border-zinc-700 rounded hover:bg-zinc-800 hover:text-white transition-colors">
+                            <i class="fa-solid fa-plus mr-1"></i>新增 / 移除
+                        </button>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse min-w-[900px]">
+                        <thead>
+                            <tr class="text-[10px] text-zinc-500 uppercase border-b border-zinc-700 tracking-wider">
+                                <th class="py-3 px-2 w-28">代號 / 名稱</th>
+                                <th class="py-3 px-2 text-right w-24">
+                                    <span class="block text-white">現價 (Live)</span>
+                                </th>
+                                <th class="py-3 px-2 text-right w-24">
+                                    <span class="block text-amber-500">平均成本</span>
+                                    <span class="text-[9px]">(Avg Cost)</span>
+                                </th>
+                                <th class="py-3 px-2 text-right w-24">
+                                    <span class="block text-zinc-300">庫存</span>
+                                    <span class="text-[9px]">(Units)</span>
+                                </th>
+                                <th class="py-3 px-2 text-right w-32">
+                                    <span class="block text-zinc-300">已投入本金</span>
+                                    <span class="text-[9px]">(Invested)</span>
+                                </th>
+                                <th class="py-3 px-2 text-right w-32">
+                                    <span class="block text-white">目前市值</span>
+                                    <span class="text-[9px]">(Mkt Value)</span>
+                                </th>
+                                <th class="py-3 px-2 text-right w-24">
+                                    <span class="block text-zinc-300">損益</span>
+                                    <span class="text-[9px]">(P&L)</span>
+                                </th>
+                                <th class="py-3 px-2 text-right w-32">
+                                    <span class="block text-zinc-300">目標投入</span>
+                                    <span class="text-[9px]">(Target Alloc.)</span>
+                                </th>
+                                <th class="py-3 px-2 w-4"></th> 
+                            </tr>
+                        </thead>
+                        <tbody id="portfolioBody" class="text-sm text-zinc-300 font-mono">
+                            </tbody>
+                        <tfoot class="border-t border-zinc-700 bg-zinc-900/30">
+                            <tr>
+                                <td colspan="4" class="py-4 px-2 text-right text-zinc-400 text-xs uppercase">總計 (Total)</td>
+                                <td class="py-4 px-2 text-right text-zinc-400 text-sm font-bold" id="totalCostDisplay">0</td>
+                                <td class="py-4 px-2 text-right text-white text-lg font-bold" id="totalValueDisplay">0</td>
+                                <td class="py-4 px-2 text-right text-lg font-bold" id="totalRoiDisplay">0%</td>
+                                <td colspan="2"></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+
+                    <div id="addRowSection" class="hidden mt-4 pt-4 border-t border-zinc-800">
+                        <div class="flex flex-col md:flex-row gap-4 items-center bg-zinc-900/50 p-4 rounded border border-zinc-800">
+                            <div class="flex-1 w-full md:w-auto">
+                                <label class="block text-[10px] text-zinc-500 uppercase mb-1">股票代碼</label>
+                                <div class="flex gap-2">
+                                    <input type="text" id="newTicker" placeholder="例如 2330" class="bg-black border border-zinc-700 p-2 text-sm text-white rounded w-full font-mono uppercase focus:border-amber-500 outline-none" onkeypress="if(event.key === 'Enter') addNewStockSmart()">
+                                    <button onclick="addNewStockSmart()" id="addBtn" class="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white text-xs rounded font-bold whitespace-nowrap transition-colors flex items-center">
+                                        <span id="addBtnText">自動載入</span>
+                                        <div id="addBtnSpinner" class="spinner ml-2 hidden"></div>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            
+            <section class="glass-panel p-6 lg:col-span-1 flex flex-col">
+                <h3 class="text-sm uppercase text-zinc-400 font-bold tracking-wider mb-4">
+                   <i class="fa-solid fa-bell mr-2 text-blue-500"></i> 風險監控
+               </h3>
+               <div class="flex-1 space-y-4">
+                   <div id="riskStatusPanel" class="p-4 rounded bg-zinc-900/50 border border-zinc-800 text-center">
+                       <span id="riskStatusText" class="font-bold text-emerald-500">NORMAL</span>
+                   </div>
+                   <div>
+                       <label class="text-[10px] text-zinc-500 block mb-1">大盤年線 (MA240)</label>
+                       <input type="number" id="inputMA240" class="w-full p-2 rounded live-input text-sm text-left" placeholder="17500" oninput="calculateRisk()">
+                   </div>
+                   <div class="space-y-2">
+                       <label class="flex items-center gap-2 cursor-pointer p-2 rounded border border-zinc-800 hover:bg-zinc-800/50">
+                           <input type="checkbox" id="checkRSI" class="accent-amber-500" onchange="calculateRisk()">
+                           <span class="text-xs text-zinc-400">RSI < 20 (超賣)</span>
+                       </label>
+                       <label class="flex items-center gap-2 cursor-pointer p-2 rounded border border-zinc-800 hover:bg-zinc-800/50">
+                           <input type="checkbox" id="checkCrash" class="accent-amber-500" onchange="calculateRisk()">
+                           <span class="text-xs text-zinc-400">跌幅 > 15%</span>
+                       </label>
+                   </div>
+               </div>
+           </section>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. DEFAULT CONFIG (Updated for Avg Cost) ---
+        const defaultConfig = [
+            { id: '00878', ticker: '00878.TW', name: '國泰永續高股息', units: 0, avgCost: 0, target: 810000 },
+            { id: '00919', ticker: '00919.TW', name: '群益台灣精選', units: 0, avgCost: 0, target: 810000 },
+            { id: '0050', ticker: '0050.TW', name: '元大台灣50', units: 0, avgCost: 0, target: 756000 },
+            { id: '00935', ticker: '00935.TW', name: '野村臺灣新科技', units: 0, avgCost: 0, target: 324000 }
+        ];
+
+        let portfolioList = JSON.parse(localStorage.getItem('alphaListV12')) || defaultConfig;
+        let globalData = JSON.parse(localStorage.getItem('alphaDataV12')) || {
+            totalCapital: 2700000, 
+            prices: {}, 
+            ma240: 17500, 
+            rsiAlert: false, 
+            crashAlert: false
+        };
+        let isRowEditing = false;
+
+        // --- 2. INIT ---
+        document.addEventListener('DOMContentLoaded', () => {
+            loadInputs();
+            updateCapitalUI();
+            updatePortfolioPrices().then(() => renderTable()); 
+            calculateRisk();
+            
+            const input = document.getElementById('tickerInput');
+            input.addEventListener('keypress', (e) => { if (e.key === 'Enter') analyzeStock(e.target.value); });
+            input.addEventListener('change', (e) => { analyzeStock(e.target.value); });
+        });
+
+        // --- 3. CHART ANALYZE LOGIC (TWSE Forced) ---
+        function analyzeStock(input) {
+            if(!input) return;
+            let raw = input.toUpperCase().trim();
+            let pureCode = raw.replace('.TW', '');
+            const isTwStock = /^\d+$/.test(pureCode);
+            const tvSymbol = isTwStock ? `TWSE:${pureCode}` : pureCode;
+
+            document.getElementById('tradingview_chart').innerHTML = '';
+            new TradingView.widget({
+                "autosize": true, 
+                "symbol": tvSymbol, 
+                "interval": "D", 
+                "timezone": "Asia/Taipei", 
+                "theme": "dark", 
+                "style": "1", 
+                "locale": "zh_TW", 
+                "toolbar_bg": "#f1f3f6", 
+                "enable_publishing": false, 
+                "hide_side_toolbar": false, 
+                "allow_symbol_change": true, 
+                "container_id": "tradingview_chart", 
+                "studies": ["MASimple@tv-basicstudies", "RSI@tv-basicstudies"]
+            });
+        }
+
+        // --- 4. RENDER ENGINE (Cost Basis) ---
+        function renderTable() {
+            const tbody = document.getElementById('portfolioBody');
+            tbody.innerHTML = '';
+            
+            let sumInvested = 0; // Total Actual Cost
+            let sumMarketValue = 0; // Total Market Value
+
+            portfolioList.forEach((item, index) => {
+                const price = globalData.prices[item.ticker] || 0;
+                const units = parseFloat(item.units) || 0;
+                const avgCost = parseFloat(item.avgCost) || 0; // Avg Cost Input
+                const target = parseFloat(item.target) || 0;
+                
+                const investedAmount = avgCost * units; // Total Invested
+                const marketValue = price * units;      // Market Value
+                
+                const profit = marketValue - investedAmount;
+                const roi = investedAmount > 0 ? (profit / investedAmount) * 100 : 0;
+                
+                sumInvested += investedAmount;
+                sumMarketValue += marketValue;
+                
+                // Progress: How much capital allocated vs Target Capital
+                const progress = target > 0 ? (investedAmount / target) * 100 : 0;
+
+                const tr = document.createElement('tr');
+                tr.className = 'border-b border-zinc-800 hover:bg-zinc-800/30 transition-colors group';
+                
+                tr.innerHTML = `
+                    <td class="py-3 px-2">
+                        <div class="font-bold text-white text-xs mb-1">${item.ticker.replace('.TW','')}</div>
+                        <input type="text" value="${item.name}" onchange="updateRow(${index}, 'name', this.value)"
+                            class="live-input w-24 text-[10px] text-left text-zinc-400 bg-transparent border-none p-0 focus:text-white" placeholder="名稱">
+                    </td>
+                    <td class="py-3 px-2 text-right">
+                        <span class="font-mono text-white text-sm ${price===0?'animate-pulse':''}">${formatNumber(price)}</span>
+                    </td>
+                    <td class="py-3 px-2 text-right">
+                        <input type="number" value="${avgCost}" onchange="updateRow(${index}, 'avgCost', this.value)" 
+                            class="live-input w-20 text-sm text-amber-500 font-bold" placeholder="均價">
+                    </td>
+                    <td class="py-3 px-2 text-right">
+                        <input type="number" value="${units}" onchange="updateRow(${index}, 'units', this.value)" 
+                            class="live-input w-20 text-sm" placeholder="股數">
+                    </td>
+                    <td class="py-3 px-2 text-right">
+                        <div class="derived-val text-zinc-400">${formatCurrency(investedAmount)}</div>
+                    </td>
+                    <td class="py-3 px-2 text-right">
+                        <div class="derived-val text-white font-bold">${formatCurrency(marketValue)}</div>
+                    </td>
+                    <td class="py-3 px-2 text-right">
+                        <div class="flex flex-col items-end">
+                            <span class="font-bold text-xs font-mono ${profit >= 0 ? 'text-up' : 'text-down'}">
+                                ${profit >= 0 ? '+' : ''}${formatNumber(profit)}
+                            </span>
+                            <span class="text-[10px] ${roi >= 0 ? 'text-up' : 'text-down'}">
+                                ${roi.toFixed(2)}%
+                            </span>
+                        </div>
+                    </td>
+                    <td class="py-3 px-2 text-right">
+                         <div class="flex flex-col items-end gap-1">
+                            <input type="number" value="${target}" onchange="updateRow(${index}, 'target', this.value)" 
+                                class="live-input w-24 text-xs text-zinc-500 focus:text-white" placeholder="目標金額">
+                            <div class="w-24 h-1 bg-zinc-800 rounded-full overflow-hidden relative" title="已投入進度: ${progress.toFixed(1)}%">
+                                <div class="h-full ${progress >= 100 ? 'bg-emerald-500' : 'bg-amber-500'}" style="width: ${Math.min(progress, 100)}%"></div>
+                            </div>
+                         </div>
+                    </td>
+                    <td class="py-3 px-2 text-center">
+                        <button onclick="deleteRow(${index})" class="${isRowEditing ? 'block' : 'hidden'} text-zinc-600 hover:text-red-500 transition-colors">
+                            <i class="fa-solid fa-trash-can"></i>
+                        </button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            // Footer
+            document.getElementById('totalCostDisplay').innerText = formatCurrency(sumInvested);
+            document.getElementById('totalValueDisplay').innerText = formatCurrency(sumMarketValue);
+            
+            const totalProfit = sumMarketValue - sumInvested;
+            const totalRoi = sumInvested > 0 ? (totalProfit / sumInvested) * 100 : 0;
+            const roiEl = document.getElementById('totalRoiDisplay');
+            roiEl.innerText = `${totalRoi >= 0 ? '+' : ''}${totalRoi.toFixed(2)}%`;
+            roiEl.className = `py-4 px-2 text-right text-lg font-bold font-mono ${totalRoi >= 0 ? 'text-up' : 'text-down'}`;
+
+            // Dry Powder = Total Capital - Invested Cost (Cash Remaining)
+            const dryPowderReal = globalData.totalCapital - sumInvested;
+            const dpEl = document.getElementById('displayDryPowder');
+            dpEl.innerText = formatCurrency(dryPowderReal);
+            dpEl.className = `font-bold ${dryPowderReal < 0 ? 'text-up' : 'text-down'}`;
+        }
+
+        // --- 5. DATA HANDLING ---
+        function updateRow(index, field, value) {
+            if(field === 'name') portfolioList[index][field] = value;
+            else portfolioList[index][field] = parseFloat(value) || 0;
+            saveState();
+            renderTable();
+        }
+
+        function toggleRowEdit() {
+            isRowEditing = !isRowEditing;
+            const section = document.getElementById('addRowSection');
+            if(isRowEditing) {
+                section.classList.remove('hidden');
+                document.getElementById('rowEditBtn').classList.add('text-white', 'bg-zinc-800');
+            } else {
+                section.classList.add('hidden');
+                document.getElementById('rowEditBtn').classList.remove('text-white', 'bg-zinc-800');
+            }
+            renderTable();
+        }
+
+        function deleteRow(index) {
+            if(confirm('確定要刪除？')) {
+                portfolioList.splice(index, 1);
+                saveState();
+                renderTable();
+            }
+        }
+
+        async function updatePortfolioPrices() {
+            const btn = document.getElementById('refreshBtn');
+            btn.classList.add('animate-pulse');
+            const tickers = [...new Set(portfolioList.map(i => i.ticker))];
+            for (let t of tickers) {
+                try {
+                    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${t}?interval=1d&range=1d`;
+                    const res = await fetch('https://api.allorigins.win/raw?url=' + encodeURIComponent(url));
+                    const json = await res.json();
+                    globalData.prices[t] = json.chart.result[0].meta.regularMarketPrice;
+                } catch(e) {}
+            }
+            saveState();
+            btn.classList.remove('animate-pulse');
+        }
+
+        async function addNewStockSmart() {
+            const input = document.getElementById('newTicker');
+            let rawTicker = input.value.trim().toUpperCase();
+            if(!rawTicker) return alert('請輸入代碼');
+            let yahooTicker = /^\d{4,6}$/.test(rawTicker) ? rawTicker + '.TW' : rawTicker;
+
+            const btnText = document.getElementById('addBtnText');
+            const spinner = document.getElementById('addBtnSpinner');
+            const btn = document.getElementById('addBtn');
+            btn.disabled = true;
+            btnText.innerText = "搜尋中...";
+            spinner.classList.remove('hidden');
+
+            try {
+                const proxyUrl = 'https://api.allorigins.win/raw?url=';
+                const url = `https://query1.finance.yahoo.com/v8/finance/chart/${yahooTicker}?interval=1d&range=1d`;
+                const res = await fetch(proxyUrl + encodeURIComponent(url));
+                const json = await res.json();
+                
+                if(!json.chart || !json.chart.result) throw new Error("查無此股");
+                
+                const meta = json.chart.result[0].meta;
+                const price = meta.regularMarketPrice;
+                let stockName = meta.symbol.replace('.TW', ''); 
+                
+                portfolioList.push({
+                    id: stockName,
+                    ticker: yahooTicker,
+                    name: stockName,
+                    units: 0,
+                    avgCost: 0,
+                    target: 0
+                });
+                globalData.prices[yahooTicker] = price;
+                input.value = '';
+                saveState();
+                renderTable();
+            } catch (e) {
+                alert('找不到該代碼');
+            } finally {
+                btn.disabled = false;
+                btnText.innerText = "自動載入";
+                spinner.classList.add('hidden');
+            }
+        }
+
+        function editCapital() {
+            document.getElementById('capitalDisplay').classList.add('hidden');
+            const input = document.getElementById('capitalInput');
+            input.classList.remove('hidden');
+            input.value = globalData.totalCapital;
+            input.focus();
+        }
+        function saveCapital() {
+            const input = document.getElementById('capitalInput');
+            const val = parseFloat(input.value);
+            if (!isNaN(val) && val > 0) { globalData.totalCapital = val; saveState(); }
+            input.classList.add('hidden');
+            document.getElementById('capitalDisplay').classList.remove('hidden');
+            updateCapitalUI();
+            renderTable();
+        }
+        function updateCapitalUI() {
+            document.getElementById('capitalDisplay').innerText = formatCurrency(globalData.totalCapital);
+        }
+        function calculateRisk() {
+            const ma240 = parseFloat(document.getElementById('inputMA240').value) || 0;
+            const rsi = document.getElementById('checkRSI').checked;
+            const crash = document.getElementById('checkCrash').checked;
+            globalData.ma240 = ma240; globalData.rsiAlert = rsi; globalData.crashAlert = crash;
+            saveState();
+            const text = document.getElementById('riskStatusText');
+            if(rsi || crash) { text.innerText = "🔴 BLACK SWAN"; text.className = "text-xl font-bold text-up"; }
+            else { text.innerText = "🟢 NORMAL"; text.className = "text-xl font-bold text-down"; }
+        }
+        function loadInputs() {
+            document.getElementById('inputMA240').value = globalData.ma240;
+            document.getElementById('checkRSI').checked = globalData.rsiAlert;
+            document.getElementById('checkCrash').checked = globalData.crashAlert;
+        }
+        function saveState() {
+            localStorage.setItem('alphaListV12', JSON.stringify(portfolioList));
+            localStorage.setItem('alphaDataV12', JSON.stringify(globalData));
+        }
+        function formatCurrency(num) {
+            return new Intl.NumberFormat('zh-TW', { style: 'currency', currency: 'TWD', maximumFractionDigits: 0 }).format(num);
+        }
+        function formatNumber(num) {
+            return new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 2 }).format(num);
+        }
+    </script>
+</body>
+</html>
