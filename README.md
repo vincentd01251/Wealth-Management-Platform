@@ -13,11 +13,14 @@
 
 ## 學習入口
 
-- `AGENTS.md`：Codex 與 AI 助教的教學規則
-- `learning/ROADMAP.md`：12 週循序學習地圖
-- `learning/week-01.md`：第一週完整教材
-- `templates/case-study.md`：傳承案例分析模板
-- `progress.md`：個人進度與錯題追蹤
+| 想做的事 | 入口 |
+|---|---|
+| 讓 Codex 先讀懂教學方式 | [AGENTS.md](AGENTS.md) |
+| 查看完整 12 週路線 | [learning/ROADMAP.md](learning/ROADMAP.md) |
+| 開始第一週 | [learning/week-01.md](learning/week-01.md) |
+| 分析一個家庭案例 | [templates/case-study.md](templates/case-study.md) |
+| 記錄進度與錯題 | [progress.md](progress.md) |
+| 使用原有台股工具 | [台股配置.html](台股配置.html) |
 
 ## 第一階段目標
 
@@ -37,3 +40,15 @@
 **理解 → 白話重述 → 小測驗 → 案例 → 顧問對話演練 → 錯題回顧**
 
 不求一次全部記住，重點是能在真實案件中辨識問題與找到正確答案。
+
+## 直接在 Codex 開始
+
+請以這個資料夾作為 Codex 專案根目錄。根目錄的 `AGENTS.md` 會套用到整個專案；每次開始可直接輸入：
+
+> 請先讀 AGENTS.md、learning/ROADMAP.md 與 progress.md，依目前進度開始今天的家族資產傳承課程。一次只教一個概念；我回答後再繼續，結束時更新 progress.md。
+
+如果不懂，可直接說：
+
+> 我不懂，請用更短的白話、房地產案例和一組簡單數字重講，再只問我一題確認。
+
+進行真實案例前，先複製 `templates/case-study.md`，移除姓名、身分證字號、地址、帳號等不必要個資。稅率、免稅額、扣除額、期限與程序，均須以案件發生日及查詢當日的官方資料重新確認。
